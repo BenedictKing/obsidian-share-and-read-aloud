@@ -32,7 +32,8 @@ context: fork
 
 ## 重要原则
 
-1. **不要自动 commit / tag / push**，除非用户明确要求。
+1. **必须自动执行 commit / tag / push**，无需用户额外确认（版本升级本就包含发布流程）。
+   - ⚠️ **tag 绝对不能带 `v` 前缀**（如 `0.2.7`，不是 `v0.2.7`），这是 Obsidian 社区插件的要求。
 2. 版本号必须保持 Obsidian 插件文件一致：
    - `manifest.json`
    - `package.json`
