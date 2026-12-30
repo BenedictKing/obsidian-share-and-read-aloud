@@ -1,6 +1,8 @@
 // API configuration
 export const MIMO_API_BASE = "https://token-plan-sgp.xiaomimimo.com/v1";
 export const MIMO_TTS_PATH = "/chat/completions";
+export const FISH_AUDIO_API_BASE = "https://api.fish.audio/v1";
+export const FISH_AUDIO_TTS_PATH = "/tts";
 
 export function normalizeMimoApiBase(apiBase?: string): string {
   let normalized = (apiBase || MIMO_API_BASE).trim();
@@ -25,6 +27,29 @@ export function buildMimoTtsEndpoint(apiBase?: string): string {
   return `${normalizeMimoApiBase(apiBase)}${MIMO_TTS_PATH}`;
 }
 
+export function normalizeFishAudioApiBase(apiBase?: string): string {
+  let normalized = (apiBase || FISH_AUDIO_API_BASE).trim();
+  if (!normalized) normalized = FISH_AUDIO_API_BASE;
+  normalized = normalized.replace(/\/+$/, "");
+  if (normalized.endsWith(FISH_AUDIO_TTS_PATH)) {
+    normalized = normalized.slice(0, -FISH_AUDIO_TTS_PATH.length).replace(/\/+$/, "");
+  }
+
+  try {
+    const url = new URL(normalized);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      throw new Error("invalid protocol");
+    }
+    return url.toString().replace(/\/+$/, "");
+  } catch {
+    throw new Error("Invalid Fish Audio API Base URL. Please enter a valid URL such as https://api.fish.audio/v1.");
+  }
+}
+
+export function buildFishAudioTtsEndpoint(apiBase?: string): string {
+  return `${normalizeFishAudioApiBase(apiBase)}${FISH_AUDIO_TTS_PATH}`;
+}
+
 // Models
 export type MimoModel =
   | "mimo-v2.5-tts"
@@ -35,6 +60,15 @@ export const MIMO_MODELS: { id: MimoModel; name: string }[] = [
   { id: "mimo-v2.5-tts", name: "MiMo-V2.5-TTS (Preset Voice)" },
   { id: "mimo-v2.5-tts-voicedesign", name: "MiMo-V2.5-TTS (Voice Design)" },
   { id: "mimo-v2.5-tts-voiceclone", name: "MiMo-V2.5-TTS (Voice Clone)" },
+];
+
+export type TtsProvider = "mimo" | "fish";
+
+export type FishAudioModel = "s3-pro-free" | "s3-pro";
+
+export const FISH_AUDIO_MODELS: { id: FishAudioModel; name: string }[] = [
+  { id: "s3-pro-free", name: "Fish Audio S3 Pro (Free / fair use)" },
+  { id: "s3-pro", name: "Fish Audio S3 Pro (paid)" },
 ];
 
 // Preset voices for mimo-v2.5-tts

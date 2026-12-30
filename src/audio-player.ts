@@ -1,9 +1,14 @@
 import type { TextSegment } from "./text-segmenter";
-import type { MimoTtsClient } from "./tts-client";
+import type { TtsClient } from "./tts-client";
 import type { AudioCache } from "./audio-cache";
 import { buildCacheKey } from "./audio-cache";
 import type { MimoTtsSettings } from "./settings";
-import { DEFAULT_PREFETCH_COUNT, MAX_PREFETCH_COUNT, buildMimoTtsEndpoint } from "./constants";
+import {
+  DEFAULT_PREFETCH_COUNT,
+  MAX_PREFETCH_COUNT,
+  buildFishAudioTtsEndpoint,
+  buildMimoTtsEndpoint,
+} from "./constants";
 
 const MIN_READY_SEGMENTS_BEFORE_PLAYBACK = 2;
 
@@ -28,7 +33,7 @@ export class AudioPlayer {
   private state: PlayerState = "idle";
   private playbackRate = 1.0;
 
-  private ttsClient: MimoTtsClient;
+  private ttsClient: TtsClient;
   private cache: AudioCache | null = null;
   private settings: MimoTtsSettings;
   private callbacks: PlayerCallbacks;
@@ -41,7 +46,7 @@ export class AudioPlayer {
   private playGeneration = 0;
 
   constructor(
-    ttsClient: MimoTtsClient,
+    ttsClient: TtsClient,
     settings: MimoTtsSettings,
     callbacks: PlayerCallbacks
   ) {
@@ -395,20 +400,26 @@ export class AudioPlayer {
   }
 
   private buildSegmentCacheKey(segment: TextSegment): string {
-    const voice =
-      this.settings.model === "mimo-v2.5-tts"
+    const isFish = this.settings.provider === "fish";
+    const model = isFish ? this.settings.fishModel : this.settings.model;
+    const voice = isFish
+      ? this.settings.fishVoiceId || "default"
+      : this.settings.model === "mimo-v2.5-tts"
         ? this.settings.presetVoice
         : this.settings.model === "mimo-v2.5-tts-voicedesign"
           ? this.settings.voiceDesignPrompt
           : this.settings.voiceCloneAudioHash || this.settings.voiceCloneAudioPath || "clone";
+    const endpoint = isFish
+      ? buildFishAudioTtsEndpoint(this.settings.fishApiBase)
+      : buildMimoTtsEndpoint(this.settings.apiBase);
 
     return buildCacheKey(
       segment.text,
-      this.settings.model,
+      model,
       voice,
       this.settings.styleInstruction,
       "wav",
-      buildMimoTtsEndpoint(this.settings.apiBase)
+      endpoint
     );
   }
 }

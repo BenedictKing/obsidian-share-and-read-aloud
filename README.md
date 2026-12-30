@@ -14,6 +14,7 @@ An Obsidian plugin that cleans Markdown into readable text for sharing/copying, 
 ### TTS read aloud
 
 - Synthesizes speech from the cloud TTS API for the current note or selected text
+- Supports MiMo and Fish Audio; Fish Audio uses the free `s3-pro-free` model by default
 - Long text is split into balanced segments; subsequent segments are prefetched with at least 1s between request starts
 - Playback controls: pause/resume, previous/next segment, progress slider, speed toggle (0.75x–2.0x)
 - IndexedDB audio cache to avoid redundant API calls
@@ -45,10 +46,12 @@ An Obsidian plugin that cleans Markdown into readable text for sharing/copying, 
 
 Configure under Obsidian Settings → Community plugins → Share & Read Aloud:
 
-- **API key** — MiMo platform API key (get one at [platform.xiaomimimo.com](https://platform.xiaomimimo.com))
-- **Model** — TTS model (preset voice / voice design / voice clone)
-- **Voice** — Preset voice selection (Bingtang, Moli, Suda, Baihua, Mia, Chloe, etc.)
-- **Style instruction** — Style directive (e.g., "read gently and steadily")
+- **TTS provider** — Choose MiMo or Fish Audio
+- **Fish Audio API key** — Create one at [Fish Audio](https://fish.audio/); `s3-pro-free` is free under fair-use limits
+- **Fish Audio model** — `s3-pro-free` by default; `s3-pro` is billed
+- **Fish Audio voice ID** — Optional Voice Library `reference_id`; blank uses the service default voice
+- **MiMo API key / model / voice** — The original MiMo configuration remains available
+- **Style instruction** — MiMo style directive (e.g., "read gently and steadily")
 - **Default playback speed** — Initial playback speed
 - **Target segment characters** — Target character count per group (recommended: 300–500)
 - **Concurrent prefetch groups** — Number of segments to prefetch (default: 4; requests spaced ≥1s apart)
@@ -85,7 +88,9 @@ obsidian-share-and-read-aloud/
 │   ├── settings.ts          # Settings interface + settings tab
 │   ├── constants.ts         # API config, voice presets
 │   ├── normalize.ts         # Markdown text cleaning
-│   ├── tts-client.ts        # MiMo TTS API client
+│   ├── tts-client.ts        # MiMo TTS client and shared request scheduler
+│   ├── fish-audio-tts-client.ts # Fish Audio TTS API client
+│   ├── provider-tts-client.ts # Provider selection facade
 │   ├── text-segmenter.ts    # Long text segmentation
 │   ├── audio-player.ts      # Audio playback engine
 │   ├── audio-cache.ts       # IndexedDB cache
@@ -100,6 +105,17 @@ obsidian-share-and-read-aloud/
 ├── tsconfig.json
 └── versions.json
 ```
+
+## Fish Audio setup
+
+1. Create an API key at [Fish Audio](https://fish.audio/).
+2. In the plugin settings, set **TTS provider** to **Fish audio**.
+3. Enter the API key and keep the model set to `s3-pro-free`.
+4. Optionally enter a `reference_id` from the Fish Audio Voice Library; leave it blank to use the service default voice.
+
+`s3-pro-free` is Fish Audio's free fair-use route without production latency or uptime guarantees. Check the [official model documentation](https://docs.fish.audio/developer-guide/models-pricing/models/s3-pro) before using it for sustained or production workloads.
+
+For Fish Audio prosody or emotion controls, put bracketed directions directly in the note text.
 
 ## MiMo TTS preset voices
 

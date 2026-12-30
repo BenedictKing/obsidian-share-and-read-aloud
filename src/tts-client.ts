@@ -9,9 +9,9 @@ import { requestUrl } from "obsidian";
 export interface TtsRequestOptions {
   text: string;
   styleInstruction?: string;
-  model?: MimoModel;
+  model?: string;
   voice?: string;
-  format?: "wav" | "pcm16";
+  format?: "wav" | "mp3" | "pcm16" | "opus";
   signal?: AbortSignal;
 }
 
@@ -20,20 +20,73 @@ export interface TtsSynthesisResult {
   format: string;
 }
 
+export interface TtsClient {
+  updateSettings(settings: MimoTtsSettings): void;
+  synthesize(options: TtsRequestOptions): Promise<TtsSynthesisResult>;
+  setVoiceCloneAudio(audioBytes: ArrayBuffer, mimeType: string): void;
+  clearVoiceCloneAudio(): void;
+}
+
 const MAX_SYNTHESIS_ATTEMPTS = 3;
 const INITIAL_RETRY_DELAY_MS = 800;
 const RETRY_BACKOFF_FACTOR = 2;
+
+export class TtsRequestScheduler {
+  private nextRequestStartAt = 0;
+  private requestQueue: Promise<void> = Promise.resolve();
+
+  async run<T>(operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    let lastError: Error | null = null;
+
+    for (let attempt = 1; attempt <= MAX_SYNTHESIS_ATTEMPTS; attempt++) {
+      try {
+        await this.waitForRequestSlot(signal);
+        return await operation();
+      } catch (error) {
+        if (isAbortError(error) || signal?.aborted) {
+          throw error;
+        }
+
+        if (!isRetryableNetworkError(error) || attempt === MAX_SYNTHESIS_ATTEMPTS) {
+          throw error;
+        }
+
+        lastError = error instanceof Error ? error : new Error(String(error));
+        await waitBeforeRetry(attempt, signal);
+      }
+    }
+
+    throw lastError || new Error("TTS synthesis failed.");
+  }
+
+  private async waitForRequestSlot(signal?: AbortSignal): Promise<void> {
+    const previous = this.requestQueue.catch(() => undefined);
+    const current = previous.then(async () => {
+      throwIfAborted(signal);
+
+      const delayMs = Math.max(0, this.nextRequestStartAt - Date.now());
+      if (delayMs > 0) {
+        await wait(delayMs, signal);
+      }
+
+      throwIfAborted(signal);
+      this.nextRequestStartAt = Date.now() + MIN_TTS_REQUEST_INTERVAL_MS;
+    });
+
+    this.requestQueue = current.catch(() => undefined);
+    return current;
+  }
+}
 
 /**
  * MiMo TTS API client.
  * Uses Obsidian's `requestUrl` to call the chat/completions endpoint and
  * decodes base64 audio from the response.
  */
-export class MimoTtsClient {
+export class MimoTtsClient implements TtsClient {
   private settings: MimoTtsSettings;
   private voiceCloneDataUri: string | null = null;
-  private nextRequestStartAt = 0;
-  private requestQueue: Promise<void> = Promise.resolve();
+  private readonly scheduler = new TtsRequestScheduler();
 
   constructor(settings: MimoTtsSettings) {
     this.settings = settings;
@@ -74,74 +127,30 @@ export class MimoTtsClient {
       throw new Error("Cannot synthesize empty text.");
     }
 
-    const messages = this.buildMessages(text, styleInstruction, model);
-    const audioConfig = this.buildAudioConfig(model, voice, format);
+    const mimoModel = model as MimoModel;
+    const messages = this.buildMessages(text, styleInstruction, mimoModel);
+    const audioConfig = this.buildAudioConfig(mimoModel, voice, format);
 
     const body = JSON.stringify({
-      model,
+      model: mimoModel,
       messages,
       audio: audioConfig,
     });
 
     const endpoint = buildMimoTtsEndpoint(this.settings.apiBase);
-    let lastError: Error | null = null;
+    return this.scheduler.run(async () => {
+      const json = await fetchTtsBody(endpoint, this.settings.apiKey, body);
+      const audioBase64 = json?.choices?.[0]?.message?.audio?.data;
 
-    for (let attempt = 1; attempt <= MAX_SYNTHESIS_ATTEMPTS; attempt++) {
-      try {
-        await this.waitForRequestSlot(signal);
-        const json = await fetchTtsBody(endpoint, this.settings.apiKey, body);
-
-        const audioBase64 = json?.choices?.[0]?.message?.audio?.data;
-
-        if (!audioBase64) {
-          const error = new Error("No audio data in MiMo TTS response.");
-          lastError = error;
-
-          if (attempt === MAX_SYNTHESIS_ATTEMPTS) {
-            throw error;
-          }
-
-          await waitBeforeRetry(attempt, signal);
-          continue;
-        }
-
-        return {
-          audioData: base64ToArrayBuffer(audioBase64),
-          format,
-        };
-      } catch (error) {
-        if (isAbortError(error) || signal?.aborted) {
-          throw error;
-        }
-
-        if (!isRetryableNetworkError(error) || attempt === MAX_SYNTHESIS_ATTEMPTS) {
-          throw error;
-        }
-
-        lastError = error instanceof Error ? error : new Error(String(error));
-        await waitBeforeRetry(attempt, signal);
-      }
-    }
-
-    throw lastError || new Error("MiMo TTS synthesis failed.");
-  }
-
-  private async waitForRequestSlot(signal?: AbortSignal): Promise<void> {
-    const previous = this.requestQueue.catch(() => undefined);
-    const current = previous.then(async () => {
-      throwIfAborted(signal);
-
-      const delayMs = Math.max(0, this.nextRequestStartAt - Date.now());
-      if (delayMs > 0) {
-        await wait(delayMs, signal);
+      if (!audioBase64) {
+        throw new TypeError("No audio data in MiMo TTS response.");
       }
 
-      throwIfAborted(signal);
-      this.nextRequestStartAt = Date.now() + MIN_TTS_REQUEST_INTERVAL_MS;
-    });
-
-    this.requestQueue = current.catch(() => undefined);
-    return current;
+      return {
+        audioData: base64ToArrayBuffer(audioBase64),
+        format,
+      };
+    }, signal);
   }
 
   private buildMessages(

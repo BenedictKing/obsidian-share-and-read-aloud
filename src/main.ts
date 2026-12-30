@@ -10,7 +10,7 @@ import {
   TextAreaComponent,
 } from "obsidian";
 import { normalizeMarkdown } from "./normalize";
-import { MimoTtsClient } from "./tts-client";
+import { ProviderTtsClient } from "./provider-tts-client";
 import { AudioPlayer, type PlayerState } from "./audio-player";
 import { AudioCache } from "./audio-cache";
 import { TextSegment, segmentText } from "./text-segmenter";
@@ -55,7 +55,7 @@ class TextPreviewModal extends Modal {
 export default class ShareCleanTextPlugin extends Plugin {
   settings: MimoTtsSettings = DEFAULT_SETTINGS;
 
-  private ttsClient!: MimoTtsClient;
+  private ttsClient!: ProviderTtsClient;
   private audioCache!: AudioCache;
   private audioPlayer!: AudioPlayer;
   private playerBar!: PlayerBar;
@@ -65,7 +65,7 @@ export default class ShareCleanTextPlugin extends Plugin {
     await this.loadSettings();
 
     // Initialize TTS components
-    this.ttsClient = new MimoTtsClient(this.settings);
+    this.ttsClient = new ProviderTtsClient(this.settings);
     this.audioCache = new AudioCache(this.settings.cacheExpiryDays);
 
     this.audioPlayer = new AudioPlayer(this.ttsClient, this.settings, {
@@ -256,8 +256,8 @@ export default class ShareCleanTextPlugin extends Plugin {
   // --- TTS ---
 
   private async readCurrentNote(): Promise<void> {
-    if (!this.settings.apiKey) {
-      new Notice("Please configure mimo API key in plugin settings first.");
+    if (!this.hasConfiguredApiKey()) {
+      new Notice(this.getApiKeyNotice());
       return;
     }
 
@@ -273,8 +273,8 @@ export default class ShareCleanTextPlugin extends Plugin {
   }
 
   private async readSelection(editor: Editor): Promise<void> {
-    if (!this.settings.apiKey) {
-      new Notice("Please configure mimo API key in plugin settings first.");
+    if (!this.hasConfiguredApiKey()) {
+      new Notice(this.getApiKeyNotice());
       return;
     }
 
@@ -295,7 +295,7 @@ export default class ShareCleanTextPlugin extends Plugin {
    * Pre-load voice clone audio from vault when using voiceclone model.
    */
   private async prepareVoiceCloneAudio(): Promise<void> {
-    if (this.settings.model !== "mimo-v2.5-tts-voiceclone") {
+    if (this.settings.provider !== "mimo" || this.settings.model !== "mimo-v2.5-tts-voiceclone") {
       this.settings.voiceCloneAudioHash = "";
       this.ttsClient.clearVoiceCloneAudio();
       return;
@@ -607,6 +607,18 @@ export default class ShareCleanTextPlugin extends Plugin {
     if (this.settings.showNotice) {
       new Notice(`Error: ${message}`);
     }
+  }
+
+  private hasConfiguredApiKey(): boolean {
+    return this.settings.provider === "fish"
+      ? Boolean(this.settings.fishApiKey.trim())
+      : Boolean(this.settings.apiKey.trim());
+  }
+
+  private getApiKeyNotice(): string {
+    return this.settings.provider === "fish"
+      ? "Please configure a Fish Audio API key in plugin settings first."
+      : "Please configure a MiMo API key in plugin settings first.";
   }
 }
 

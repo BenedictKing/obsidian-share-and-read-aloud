@@ -1,6 +1,8 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type ShareCleanTextPlugin from "./main";
 import {
+  FISH_AUDIO_API_BASE,
+  FISH_AUDIO_MODELS,
   MIMO_API_BASE,
   MIMO_MODELS,
   PRESET_VOICES,
@@ -11,13 +13,20 @@ import {
   MIN_TTS_REQUEST_INTERVAL_MS,
   DEFAULT_CACHE_EXPIRY_DAYS,
   STYLE_TAG_EXAMPLES,
+  type FishAudioModel,
   type MimoModel,
   type PlaybackSpeed,
+  type TtsProvider,
 } from "./constants";
 
 export interface MimoTtsSettings {
+  provider: TtsProvider;
   apiKey: string;
   apiBase: string;
+  fishApiKey: string;
+  fishApiBase: string;
+  fishModel: FishAudioModel;
+  fishVoiceId: string;
   model: MimoModel;
   presetVoice: string;
   voiceDesignPrompt: string;
@@ -34,8 +43,13 @@ export interface MimoTtsSettings {
 }
 
 export const DEFAULT_SETTINGS: MimoTtsSettings = {
+  provider: "mimo",
   apiKey: "",
   apiBase: MIMO_API_BASE,
+  fishApiKey: "",
+  fishApiBase: FISH_AUDIO_API_BASE,
+  fishModel: "s3-pro-free",
+  fishVoiceId: "",
   model: "mimo-v2.5-tts",
   presetVoice: "冰糖",
   voiceDesignPrompt: "",
@@ -63,6 +77,7 @@ export class MimoTtsSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
+    this.renderProviderSection(containerEl);
     this.renderApiSection(containerEl);
     this.renderVoiceSection(containerEl);
     this.renderPlaybackSection(containerEl);
@@ -70,7 +85,30 @@ export class MimoTtsSettingTab extends PluginSettingTab {
     this.renderUiSection(containerEl);
   }
 
+  private renderProviderSection(container: HTMLElement): void {
+    new Setting(container).setName("Tts provider").setHeading();
+
+    new Setting(container)
+      .setName("Provider")
+      .setDesc("Choose which cloud tts service is used for new synthesis requests")
+      .addDropdown((dropdown) => {
+        dropdown.addOption("mimo", "Mimo");
+        dropdown.addOption("fish", "Fish audio");
+        dropdown.setValue(this.plugin.settings.provider);
+        dropdown.onChange(async (value) => {
+          this.plugin.settings.provider = value as TtsProvider;
+          await this.plugin.saveSettings();
+          this.display();
+        });
+      });
+  }
+
   private renderApiSection(container: HTMLElement): void {
+    if (this.plugin.settings.provider === "fish") {
+      this.renderFishApiSection(container);
+      return;
+    }
+
     new Setting(container).setName("Mimo tts API").setHeading();
 
     new Setting(container)
@@ -118,9 +156,78 @@ export class MimoTtsSettingTab extends PluginSettingTab {
       });
   }
 
+  private renderFishApiSection(container: HTMLElement): void {
+    new Setting(container).setName("Fish audio tts API").setHeading();
+
+    new Setting(container)
+      .setName("API key")
+      .setDesc("Your fish audio API key. The S3-pro-free model is free under fair-use limits.")
+      .addText((text) => {
+        text
+          .setPlaceholder("Enter fish audio API key")
+          .setValue(this.plugin.settings.fishApiKey)
+          .onChange(async (value) => {
+            this.plugin.settings.fishApiKey = value.trim();
+            await this.plugin.saveSettings();
+          });
+        text.inputEl.type = "password";
+        text.inputEl.addClass("share-read-aloud-input-320");
+      });
+
+    new Setting(container)
+      .setName("API base URL")
+      .setDesc("Fish audio tts endpoint base. The plugin appends /tts automatically.")
+      .addText((text) => {
+        text
+          .setPlaceholder(FISH_AUDIO_API_BASE)
+          .setValue(this.plugin.settings.fishApiBase)
+          .onChange(async (value) => {
+            this.plugin.settings.fishApiBase = value.trim();
+            await this.plugin.saveSettings();
+          });
+        text.inputEl.addClass("share-read-aloud-input-420");
+      });
+
+    new Setting(container)
+      .setName("Model")
+      .setDesc("Use S3-pro-free for free fair-use synthesis; s3-pro is billed.")
+      .addDropdown((dropdown) => {
+        for (const model of FISH_AUDIO_MODELS) {
+          dropdown.addOption(model.id, model.name);
+        }
+        dropdown.setValue(this.plugin.settings.fishModel);
+        dropdown.onChange(async (value) => {
+          this.plugin.settings.fishModel = value as FishAudioModel;
+          await this.plugin.saveSettings();
+        });
+      });
+  }
+
   private renderVoiceSection(container: HTMLElement): void {
     new Setting(container).setName("Voice").setHeading();
     const { model } = this.plugin.settings;
+
+    if (this.plugin.settings.provider === "fish") {
+      new Setting(container)
+        .setName("Voice ID (optional)")
+        .setDesc("Fish audio reference_ID from the voice library. Leave blank to use the service default voice.")
+        .addText((text) => {
+          text
+            .setPlaceholder("E.g., 9a9cf47702da476aa4629e2506d4a857")
+            .setValue(this.plugin.settings.fishVoiceId)
+            .onChange(async (value) => {
+              this.plugin.settings.fishVoiceId = value.trim();
+              await this.plugin.saveSettings();
+            });
+          text.inputEl.addClass("share-read-aloud-input-420");
+        });
+
+      container.createEl("p", {
+        text: "Fish audio style controls can be written as bracketed directions in the note text. The mimo style instruction is not sent to fish audio.",
+        cls: "setting-item-description",
+      });
+      return;
+    }
 
     if (model === "mimo-v2.5-tts") {
       new Setting(container)
